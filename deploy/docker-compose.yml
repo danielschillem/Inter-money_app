@@ -1,0 +1,97 @@
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: inter-money-api
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - DATABASE_URL=postgres://intermoney:secret@postgres:5432/intermoney?sslmode=disable
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ORANGE_API_URL=${ORANGE_API_URL}
+      - ORANGE_CLIENT_ID=${ORANGE_CLIENT_ID}
+      - ORANGE_SECRET=${ORANGE_SECRET}
+      - ORANGE_WEBHOOK_SECRET=${ORANGE_WEBHOOK_SECRET}
+      - MOOV_API_URL=${MOOV_API_URL}
+      - MOOV_API_KEY=${MOOV_API_KEY}
+      - MOOV_WEBHOOK_SECRET=${MOOV_WEBHOOK_SECRET}
+      - TELECEL_API_URL=${TELECEL_API_URL}
+      - TELECEL_USERNAME=${TELECEL_USERNAME}
+      - TELECEL_PASSWORD=${TELECEL_PASSWORD}
+      - SMS_API_KEY=${SMS_API_KEY}
+      - SMS_SENDER_ID=InterMoney
+      - ADMIN_PHONE=${ADMIN_PHONE}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+      - ENV=development
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - inter-money-net
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: inter-money-postgres
+    environment:
+      POSTGRES_USER: intermoney
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: intermoney
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../migrations/001_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ../migrations/002_airtime.sql:/docker-entrypoint-initdb.d/02_airtime.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intermoney -d intermoney"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - inter-money-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: inter-money-redis
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - inter-money-net
+
+  adminer:
+    image: adminer:latest
+    container_name: inter-money-adminer
+    ports:
+      - "8090:8080"
+    depends_on:
+      - postgres
+    networks:
+      - inter-money-net
+    profiles:
+      - tools
+
+volumes:
+  postgres-data:
+  redis-data:
+
+networks:
+  inter-money-net:
+    driver: bridge
